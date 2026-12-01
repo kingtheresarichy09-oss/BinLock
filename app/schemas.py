@@ -429,3 +429,51 @@ class OrganisationServiceTierResponse(BaseModel):
     is_active: bool
     created_at: datetime
     updated_at: datetime
+
+
+
+# ACCOUNT RECOVERY AND PROFILE MANAGEMENT
+
+
+class PasswordResetRequest(BaseModel):
+    email: EmailStr
+
+
+class PasswordResetConfirm(BaseModel):
+    token: str = Field(min_length=20, max_length=200)
+
+    new_password: str = Field(
+        min_length=8,
+        max_length=128,
+    )
+
+
+class ProfileUpdate(BaseModel):
+    full_name: str | None = Field(
+        default=None,
+        min_length=2,
+        max_length=150,
+    )
+
+    address: str | None = Field(
+        default=None,
+        min_length=5,
+        max_length=255,
+    )
+
+    number_of_occupants: int | None = Field(
+        default=None,
+        ge=1,
+    )
+
+
+class NotificationResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    title: str
+    message: str
+    notification_type: str
+    is_read: bool
+    created_at: datetime
+    read_at: datetime | None

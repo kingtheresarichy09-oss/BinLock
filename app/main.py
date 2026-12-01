@@ -1,3 +1,4 @@
+import os
 import asyncio
 import logging
 from contextlib import asynccontextmanager
@@ -21,6 +22,7 @@ from app.routers.collections import router as collections_router
 from app.routers.service_requests import router as service_requests_router
 from app.routers.deliveries import router as deliveries_router
 from app.routers.analytics import router as analytics_router
+from app.routers.notifications import router as notifications_router
 
 
 logging.basicConfig(level=logging.INFO)
@@ -92,17 +94,30 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan,
 )
+
+DEFAULT_CORS_ORIGINS = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://192.168.0.189:5173",
+]
+
+CORS_ORIGINS = [
+    origin.strip().rstrip("/")
+    for origin in os.getenv(
+        "CORS_ORIGINS",
+        ",".join(DEFAULT_CORS_ORIGINS),
+    ).split(",")
+    if origin.strip()
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://192.168.0.189:5173",
-    ],
+    allow_origins=CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
 
 
 app.include_router(auth_router)
@@ -116,7 +131,7 @@ app.include_router(collections_router)
 app.include_router(service_requests_router)
 app.include_router(deliveries_router)
 app.include_router(analytics_router)
-
+app.include_router(notifications_router)
 
 @app.get("/")
 def home():

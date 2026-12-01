@@ -118,3 +118,38 @@ BinLock Team
     )
 
     return message
+
+
+def create_password_reset_email(
+    recipient_email: str,
+    reset_link: str,
+) -> EmailMessage:
+
+    message = EmailMessage()
+
+    message["Subject"] = "Reset your BinLock password"
+    message["From"] = f"BinLock <{get_sender_email()}>"
+    message["To"] = recipient_email
+
+    message.set_content(
+        f"""
+Hello,
+
+We received a request to reset the password
+for your BinLock account.
+
+Use the link below to choose a new password:
+
+{reset_link}
+
+This link expires in 30 minutes and can only
+be used once.
+
+If you did not request a password reset,
+you can ignore this email.
+
+BinLock Team
+"""
+    )
+
+    return message

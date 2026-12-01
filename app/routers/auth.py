@@ -1,12 +1,29 @@
 import os
-from datetime import datetime, timezone
+import hashlib
+import secrets
+
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import User, Organisation
-from app.schemas import UserRegister, UserResponse, UserLogin
+
+from app.models import (
+    User,
+    Organisation,
+    PasswordResetToken,
+)
+
+from app.schemas import (
+    UserRegister,
+    UserResponse,
+    UserLogin,
+    PasswordResetRequest,
+    PasswordResetConfirm,
+    ProfileUpdate,
+)
+
 from app.security import (
     hash_password,
     verify_password,
@@ -15,9 +32,47 @@ from app.security import (
     get_verification_expiry,
     create_access_token,
 )
-from app.email_service import create_verification_email
+
+from app.email_service import (
+    create_verification_email,
+    create_password_reset_email,
+)
+
 from app.email_sender import send_email
-from app.dependencies import get_current_user, require_admin
+
+from app.dependencies import (
+    get_current_user,
+    require_admin,
+)
+
+
+BASE_URL = os.getenv(
+    "BINLOCK_BASE_URL",
+    "http://127.0.0.1:8000",
+).rstrip("/")
+
+FRONTEND_URL = os.getenv(
+    "FRONTEND_URL",
+    "http://localhost:5173",
+).rstrip("/")
+
+
+def _utc_now():
+    return datetime.now(timezone.utc)
+
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(
+        token.encode("utf-8")
+    ).hexdigest()
+
+
+def _as_utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+
+    return value
+
 
 
 BASE_URL = os.getenv(
@@ -163,7 +218,6 @@ def resend_verification_email(
     )
 
     db.commit()
-
     send_email(email_message)
 
     return {
@@ -219,7 +273,7 @@ def verify_email(
 def login_user(
     user_data: UserLogin,
     db: Session = Depends(get_db)
-    ):
+):
     user = db.query(User).filter(
         User.email == user_data.email
     ).first()
@@ -259,6 +313,175 @@ def get_my_profile(
     current_user: User = Depends(get_current_user)
 ):
     return current_user
+
+
+@router.patch("/me", response_model=UserResponse)
+def update_my_profile(
+    profile_data: ProfileUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    updates = profile_data.model_dump(exclude_unset=True)
+
+    if not updates:
+        raise HTTPException(
+            status_code=400,
+            detail="Provide at least one profile field to update.",
+        )
+
+    if "full_name" in updates and not updates["full_name"]:
+        raise HTTPException(
+            status_code=400,
+            detail="Full name cannot be empty.",
+        )
+
+    if "address" in updates and not updates["address"]:
+        raise HTTPException(
+            status_code=400,
+            detail="Address cannot be empty.",
+        )
+
+    if (
+        current_user.customer_type != "household"
+        and "number_of_occupants" in updates
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Occupant count is only applicable to household accounts.",
+        )
+
+    for field, value in updates.items():
+        setattr(current_user, field, value)
+
+    db.commit()
+    db.refresh(current_user)
+
+    return current_user
+
+
+@router.post("/forgot-password")
+def request_password_reset(
+    request_data: PasswordResetRequest,
+    db: Session = Depends(get_db),
+):
+    generic_message = (
+        "If an active account exists for that email, "
+        "password-reset instructions have been sent."
+    )
+
+    user = db.query(User).filter(
+        User.email == request_data.email
+    ).first()
+
+    if user and user.is_active and user.is_verified:
+
+        now = _utc_now()
+
+        outstanding_tokens = db.query(
+            PasswordResetToken
+        ).filter(
+            PasswordResetToken.user_id == user.id,
+            PasswordResetToken.used_at.is_(None),
+        ).all()
+
+        for old_token in outstanding_tokens:
+            old_token.used_at = now
+
+        raw_token = secrets.token_urlsafe(32)
+
+        reset_record = PasswordResetToken(
+            user_id=user.id,
+            token_hash=_token_hash(raw_token),
+            expires_at=now + timedelta(minutes=30),
+        )
+
+        db.add(reset_record)
+        db.commit()
+
+        reset_link = (
+            f"{FRONTEND_URL}/reset-password?token={raw_token}"
+        )
+
+        try:
+            email_message = create_password_reset_email(
+                user.email,
+                reset_link,
+            )
+
+            send_email(email_message)
+
+        except Exception:
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    "Password-reset email could not be sent. "
+                    "Please try again later."
+                ),
+            )
+
+    return {"message": generic_message}
+
+
+@router.post("/reset-password")
+def reset_password(
+    reset_data: PasswordResetConfirm,
+    db: Session = Depends(get_db),
+):
+    token_record = db.query(
+        PasswordResetToken
+    ).filter(
+        PasswordResetToken.token_hash
+        == _token_hash(reset_data.token),
+
+        PasswordResetToken.used_at.is_(None),
+    ).first()
+
+    if (
+        not token_record
+        or _as_utc(token_record.expires_at) <= _utc_now()
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Password-reset link is invalid or has expired.",
+        )
+
+    user = db.query(User).filter(
+        User.id == token_record.user_id
+    ).first()
+
+    if not user:
+        raise HTTPException(
+            status_code=400,
+            detail="Password-reset link is invalid or has expired.",
+        )
+
+    user.hashed_password = hash_password(
+        reset_data.new_password
+    )
+
+    now = _utc_now()
+
+    token_record.used_at = now
+
+    other_tokens = db.query(
+        PasswordResetToken
+    ).filter(
+        PasswordResetToken.user_id == user.id,
+        PasswordResetToken.id != token_record.id,
+        PasswordResetToken.used_at.is_(None),
+    ).all()
+
+    for other_token in other_tokens:
+        other_token.used_at = now
+
+    db.commit()
+
+    return {
+        "message": (
+            "Your password has been reset successfully. "
+            "You can now log in with your new password."
+        )
+    }
 
 
 @router.get("/admin-check")
