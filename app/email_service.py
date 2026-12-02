@@ -1,4 +1,5 @@
 
+
 import os
 
 from datetime import datetime, timezone
@@ -11,10 +12,12 @@ load_dotenv()
 
 
 def get_sender_email() -> str:
-    sender_email = os.getenv("SMTP_USERNAME")
+    sender_email = os.getenv("RESEND_FROM_EMAIL")
 
     if not sender_email:
-        raise RuntimeError("SMTP sender email is not configured.")
+        raise RuntimeError(
+            "Resend sender email is not configured."
+        )
 
     return sender_email
 
@@ -59,15 +62,19 @@ def create_expiry_reminder_email(
 ) -> EmailMessage:
 
     if expiry_date.tzinfo is None:
-        expiry_date = expiry_date.replace(tzinfo=timezone.utc)
+        expiry_date = expiry_date.replace(
+            tzinfo=timezone.utc
+        )
 
-    expiry_text = expiry_date.astimezone(timezone.utc).strftime(
-        "%d %B %Y at %H:%M UTC"
-    )
+    expiry_text = expiry_date.astimezone(
+        timezone.utc
+    ).strftime("%d %B %Y at %H:%M UTC")
 
     message = EmailMessage()
 
-    message["Subject"] = "Your BinLock subscription expires soon"
+    message["Subject"] = (
+        "Your BinLock subscription expires soon"
+    )
     message["From"] = f"BinLock <{get_sender_email()}>"
     message["To"] = recipient_email
 
@@ -98,7 +105,9 @@ def create_subscription_expired_email(
 
     message = EmailMessage()
 
-    message["Subject"] = "Your BinLock subscription has expired"
+    message["Subject"] = (
+        "Your BinLock subscription has expired"
+    )
     message["From"] = f"BinLock <{get_sender_email()}>"
     message["To"] = recipient_email
 

@@ -72,15 +72,6 @@ def _as_utc(value: datetime) -> datetime:
         return value.replace(tzinfo=timezone.utc)
 
     return value
-
-
-
-BASE_URL = os.getenv(
-    "BINLOCK_BASE_URL",
-    "http://127.0.0.1:8000"
-).rstrip("/")
-
-
 router = APIRouter(
     prefix="/auth",
     tags=["Authentication"]
