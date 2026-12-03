@@ -1,7 +1,4 @@
-
-
 import os
-
 from datetime import datetime, timezone
 from email.message import EmailMessage
 
@@ -12,11 +9,11 @@ load_dotenv()
 
 
 def get_sender_email() -> str:
-    sender_email = os.getenv("RESEND_FROM_EMAIL")
+    sender_email = os.getenv("BREVO_FROM_EMAIL")
 
     if not sender_email:
         raise RuntimeError(
-            "Resend sender email is not configured."
+            "Brevo sender email is not configured."
         )
 
     return sender_email
