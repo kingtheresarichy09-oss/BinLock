@@ -1,6 +1,10 @@
 import os
 import asyncio
 import logging
+from dotenv import load_dotenv
+
+load_dotenv()
+
 from contextlib import asynccontextmanager
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -53,14 +57,16 @@ async def expiry_scheduler():
 
     while True:
         try:
-            await asyncio.to_thread(run_subscription_reminder_check)
+            await asyncio.to_thread(
+                run_subscription_reminder_check
+            )
 
         except Exception:
             logger.exception(
                 "Subscription expiry and reminder check failed."
             )
 
-        await asyncio.sleep(60)
+        await asyncio.sleep(300)
 
 
 @asynccontextmanager

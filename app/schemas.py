@@ -106,6 +106,14 @@ class SubscriptionCreate(BaseModel):
     plan: Literal["weekly", "monthly"]
     service_tier: Literal["basic", "standard", "premium"] | None = None
 
+    @model_validator(mode="before")
+    @classmethod
+    def empty_service_tier_to_none(cls, values):
+        if isinstance(values, dict):
+            if values.get("service_tier") == "":
+                values["service_tier"] = None
+
+        return values
 
 class SubscriptionResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)

@@ -4,52 +4,95 @@ import urllib.error
 import urllib.request
 
 from email.message import EmailMessage
-RESEND_API_URL = "https://api.resend.com/emails"
+from email.utils import getaddresses
+
+
+BREVO_API_URL = "https://api.brevo.com/v3/smtp/email"
+
 
 def send_email(message: EmailMessage) -> None:
     """
-    Send an EmailMessage through the Resend HTTPS API.
+    Send an EmailMessage through the Brevo Transactional Email API.
 
     Required environment variables:
-        RESEND_API_KEY
-        RESEND_FROM_EMAIL
+        BREVO_API_KEY
+        BREVO_FROM_EMAIL
+
+    Optional environment variable:
+        BREVO_FROM_NAME
     """
 
-    api_key = os.getenv("RESEND_API_KEY")
-    sender_email = os.getenv("RESEND_FROM_EMAIL")
+    api_key = os.getenv("BREVO_API_KEY")
+    sender_email = os.getenv("BREVO_FROM_EMAIL")
+    sender_name = os.getenv("BREVO_FROM_NAME", "BinLock")
 
     if not api_key:
-        raise RuntimeError("RESEND_API_KEY is not configured.")
+        raise RuntimeError("BREVO_API_KEY is not configured.")
 
     if not sender_email:
-        raise RuntimeError("RESEND_FROM_EMAIL is not configured.")
+        raise RuntimeError("BREVO_FROM_EMAIL is not configured.")
 
-    recipient = message.get("To")
+    recipient_header = message.get("To")
     subject = message.get("Subject")
 
-    if not recipient or not subject:
+    if not recipient_header or not subject:
         raise ValueError("Email recipient or subject is missing.")
 
-    body = message.get_body(preferencelist=("plain",))
+    recipients = [
+        {"email": address}
+        for _, address in getaddresses([recipient_header])
+        if address
+    ]
 
-    if body is None:
-        raise ValueError("Email message has no plain-text body.")
+    if not recipients:
+        raise ValueError("No valid email recipient was found.")
 
     email_data = {
-        "from": sender_email,
-        "to": [recipient],
-        "subject": subject,
-        "text": body.get_content(),
+        "sender": {
+            "name": sender_name,
+            "email": sender_email,
+        },
+        "to": recipients,
+        "subject": str(subject),
     }
+
+    plain_body = None
+    html_body = None
+
+    if message.is_multipart():
+        plain_part = message.get_body(preferencelist=("plain",))
+        html_part = message.get_body(preferencelist=("html",))
+
+        if plain_part is not None:
+            plain_body = plain_part.get_content()
+
+        if html_part is not None:
+            html_body = html_part.get_content()
+
+    elif message.get_content_type() == "text/html":
+        html_body = message.get_content()
+
+    elif message.get_content_type() == "text/plain":
+        plain_body = message.get_content()
+
+    if plain_body:
+        email_data["textContent"] = plain_body
+
+    if html_body:
+        email_data["htmlContent"] = html_body
+
+    if not plain_body and not html_body:
+        raise ValueError("Email message has no plain-text or HTML body.")
 
     payload = json.dumps(email_data).encode("utf-8")
 
     request = urllib.request.Request(
-        RESEND_API_URL,
+        BREVO_API_URL,
         data=payload,
         headers={
-            "Authorization": f"Bearer {api_key}",
+            "api-key": api_key,
             "Content-Type": "application/json",
+            "Accept": "application/json",
             "User-Agent": "BinLock-Backend/1.0",
         },
         method="POST",
@@ -57,18 +100,21 @@ def send_email(message: EmailMessage) -> None:
 
     try:
         with urllib.request.urlopen(request, timeout=30) as response:
-            response_body = response.read().decode("utf-8")
+            response_body = response.read().decode(
+                "utf-8",
+                errors="replace",
+            )
 
-            if response.status not in (200, 201):
+            if response.status not in (200, 201, 202):
                 raise RuntimeError(
-                    f"Resend rejected the email: HTTP {response.status}"
+                    f"Brevo rejected the email: HTTP {response.status}"
                 )
 
             result = json.loads(response_body)
 
-            if not result.get("id"):
+            if not result.get("messageId"):
                 raise RuntimeError(
-                    "Resend did not return an email ID."
+                    "Brevo did not return an email message ID."
                 )
 
     except urllib.error.HTTPError as error:
@@ -78,10 +124,10 @@ def send_email(message: EmailMessage) -> None:
         )
 
         raise RuntimeError(
-            f"Resend API returned HTTP {error.code}: {error_body}"
+            f"Brevo API returned HTTP {error.code}: {error_body}"
         ) from error
 
     except urllib.error.URLError as error:
         raise RuntimeError(
-            f"Could not connect to Resend: {error.reason}"
+            f"Could not connect to Brevo: {error.reason}"
         ) from error
