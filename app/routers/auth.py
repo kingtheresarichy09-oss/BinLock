@@ -106,7 +106,7 @@ def register_user(
     token_expiry = get_verification_expiry()
 
     verification_link = (
-        f"{BASE_URL}/auth/verify-email?token={verification_token}"
+        f"{FRONTEND_URL}/verify-email?token={verification_token}"
     )
 
     email_message = create_verification_email(
@@ -200,7 +200,7 @@ def resend_verification_email(
     user.verification_token_expires_at = get_verification_expiry()
 
     verification_link = (
-        f"{BASE_URL}/auth/verify-email?token={verification_token}"
+        f"{FRONTEND_URL}/verify-email?token={verification_token}"
     )
 
     email_message = create_verification_email(
